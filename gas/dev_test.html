@@ -1,0 +1,664 @@
+<script>
+/**
+ * Mock data for local development of J1 xG Dashboard
+ */
+const MOCK_DATA = {
+  getDashboardData: {
+    overall: [
+      ["Team", "G", "xG", "npxG", "G-xG", "GA", "xGA", "npxGA", "GA-xGA", "GD", "xGD", "GD-xGD"],
+      ["1_Kashima Antlers", 10, 8.5, 7.7, 1.5, 5, 6.2, 6.2, -1.2, 5, 2.3, 2.7],
+      ["2_Machida Zelvia", 9, 9.2, 9.2, -0.2, 6, 5.8, 5.0, 0.2, 3, 3.4, -0.4],
+      ["3_Sanfrecce Hiroshima", 8, 10.1, 10.1, -2.1, 4, 4.5, 4.5, -0.5, 4, 5.6, -1.6]
+    ],
+    last5: [
+      ["Team", "G", "xG", "npxG", "G-xG", "GA", "xGA", "npxGA", "GA-xGA", "GD", "xGD", "GD-xGD"],
+      ["1_Kashima Antlers", 3, 2.1, 1.3, 0.9, 1, 1.5, 1.5, -0.5, 2, 0.6, 1.4],
+      ["2_Machida Zelvia", 2, 2.5, 2.5, -0.5, 2, 1.8, 1.0, 0.2, 0, 0.7, -0.7]
+    ],
+    expected: [
+      ["Team", "xPoints", "Points", "Played", "Goals", "xG/G", "GA", "xGA/G", "Champion", "ACL Top3", "Relegation"],
+      ["1_Kashima Antlers", 75.2, 72, 34, 1.8, 1.6, 1.0, 1.1, 100.0, 100.0, 0.0],
+      ["2_Cerezo Osaka", 45.1, 42, 34, 1.2, 1.1, 1.3, 1.4, 9.0, 15.5, 2.1],
+      ["3_Consadole Sapporo", 30.5, 28, 34, 0.9, 1.0, 1.8, 1.7, 0.1, 0.5, 85.4]
+    ],
+    matchPreds: [
+      ["Home", "Away", "H%", "D%", "A%", "xG_H", "xG_A", "Scores"],
+      ["1_Kashima Antlers", "2_Cerezo Osaka", 0.65, 0.20, 0.15, 2.1, 1.1, "2-1 (12%), 1-0 (10%), 2-0 (9%)"]
+    ]
+  },
+  getModelStats: {
+    totalCount: 150,
+    recentCount: 20,
+    recentAvgRps: 0.1852,
+    lastPredDate: "2026-05-10"
+  },
+  getMatchResultsForTeam: {
+    teamName: "Kashima Antlers",
+    matches: [
+      {
+        dateStr: "05/03",
+        ha: "H",
+        myTeam: "1_Kashima Antlers",
+        opponent: "2_Cerezo Osaka",
+        g: 2,
+        ga: 1,
+        xg: 1.8,
+        xga: 1.2
+      }
+    ]
+  }
+};
+
+/**
+ * Mock google.script.run for local testing
+ */
+window.google = {
+  script: {
+    run: {
+      _nextHandler: null,
+      _nextFailHandler: null,
+      withSuccessHandler: function(handler) {
+        const runner = Object.create(this);
+        runner._handler = handler;
+        return runner;
+      },
+      withFailureHandler: function(failHandler) {
+        this._failHandler = failHandler;
+        return this;
+      },
+      getDashboardData: function() {
+        const h = this._handler;
+        setTimeout(() => h(MOCK_DATA.getDashboardData), 100);
+      },
+      getModelStats: function() {
+        const h = this._handler;
+        setTimeout(() => h(MOCK_DATA.getModelStats), 150);
+      },
+      getMatchResultsForTeam: function(teamName) {
+        const h = this._handler;
+        setTimeout(() => h(MOCK_DATA.getMatchResultsForTeam), 200);
+      }
+    }
+  }
+};
+</script>
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <base target="_top" />
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        padding: 20px;
+        background-color: #f8f9fa;
+        padding-bottom: 60px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+      h1 {
+        font-size: 1.8rem;
+        border-bottom: 3px solid #0d6efd;
+        padding-bottom: 10px;
+        color: #343a40;
+      }
+      h2 {
+        margin-top: 30px;
+        margin-bottom: 15px;
+        font-size: 1.2rem;
+        color: #495057;
+        font-weight: bold;
+      }
+
+      .table-container {
+        background: white;
+        padding: 0;
+        border-radius: 8px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+        overflow-x: auto;
+        margin-bottom: 20px;
+      }
+
+      table { margin-bottom: 0 !important; }
+
+      .sticky-col {
+        position: -webkit-sticky;
+        position: sticky;
+        left: 0;
+        background-color: #fff;
+        z-index: 1;
+        border-right: 2px solid #dee2e6;
+      }
+      table-striped tbody tr:nth-of-type(odd) .sticky-col {
+        background-color: #f2f2f2;
+      }
+
+      th {
+        white-space: nowrap;
+        cursor: pointer;
+        user-select: none;
+        font-size: 0.8rem;
+        background-color: #f8f9fa !important;
+        vertical-align: middle;
+      }
+      th:hover { background-color: #e9ecef !important; }
+      td {
+        white-space: nowrap;
+        font-size: 0.85rem;
+        vertical-align: middle;
+      }
+
+      td.team-link {
+        color: #0d6efd;
+        text-decoration: none;
+        cursor: pointer;
+        font-weight: 500;
+      }
+      td.team-link:hover { text-decoration: underline; }
+
+      #loading {
+        text-align: center;
+        margin-top: 50px;
+        font-size: 1.2rem;
+        color: #6c757d;
+      }
+
+      .match-card {
+        border-left: 4px solid #0d6efd;
+        padding: 12px;
+        margin-bottom: 12px;
+        background: white;
+        border-radius: 4px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+      }
+      .match-teams { font-weight: bold; font-size: 0.95rem; margin-bottom: 4px; }
+      .match-probs { font-size: 0.8rem; color: #6c757d; }
+      .match-score { font-weight: bold; font-size: 0.85rem; margin-top: 6px; }
+
+      /* Simulation Highlight */
+      .prob-win { color: #d63384; font-weight: bold; }
+      .prob-rel { color: #dc3545; font-weight: bold; }
+
+      /* Lucky / Unlucky columns (Actual vs xG diff) */
+      /* !important needed to override Bootstrap table-striped --bs-table-color */
+      .luck-positive { color: #198754 !important; font-weight: 600; }
+      .luck-negative { color: #dc3545 !important; font-weight: 600; }
+
+      /* Status bar */
+      .status-bar {
+        background: #fff;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.06);
+        padding: 10px 18px;
+        margin-bottom: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        align-items: center;
+        font-size: 0.82rem;
+        color: #495057;
+      }
+      .status-bar .stat-item { display: flex; align-items: center; gap: 5px; }
+      .status-bar .stat-val  { font-weight: 700; color: #0d6efd; }
+      .status-bar .rps-good  { color: #198754 !important; }
+      .status-bar .rps-warn  { color: #fd7e14 !important; }
+      .status-bar .rps-bad   { color: #dc3545 !important; }
+
+      /* About accordion */
+      .about-section { margin-top: 40px; border-top: 1px solid #dee2e6; padding-top: 20px; }
+      .about-section .accordion-button { font-size: 0.9rem; font-weight: 600; }
+      .about-section p, .about-section li { font-size: 0.85rem; color: #495057; }
+      .about-section .badge-rps {
+        display: inline-block; padding: 2px 8px; border-radius: 12px;
+        font-size: 0.78rem; font-weight: 600; margin: 1px 2px;
+      }
+      .about-section .badge-rps.good   { background: #d1e7dd; color: #0f5132; }
+      .about-section .badge-rps.ok     { background: #fff3cd; color: #664d03; }
+      .about-section .badge-rps.bad    { background: #f8d7da; color: #842029; }
+    </style>
+  </head>
+  <body>
+    <div class="container-fluid">
+      <h1 class="mb-4">J1 xG Dashboard 2026/27</h1>
+
+      <div id="loading">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2">Loading data...</p>
+      </div>
+
+      <div id="dashboard-content" style="display: none">
+        <!-- Status bar -->
+        <div class="status-bar" id="status-bar">
+          <span class="stat-item">Last Updated / 更新日: <span class="stat-val" id="sb-date">-</span></span>
+          <span class="stat-item">Avg RPS (Last <span id="sb-n">-</span> games) / 平均RPS: <span class="stat-val" id="sb-rps">-</span></span>
+          <span class="stat-item">Total Evaluated / 累計評価: <span class="stat-val" id="sb-total">-</span> matches</span>
+          <span class="stat-item text-muted" style="font-size:0.75rem;">RPS: <span class="badge-rps good">Excellent / 優秀 &lt;0.20</span><span class="badge-rps ok">Standard / 標準 &lt;0.25</span><span class="badge-rps bad">Review Needed / 要確認 ≥0.25</span></span>
+        </div>
+        <div class="row">
+          <!-- Main Content (Summary & Form) -->
+          <div class="col-lg-9">
+            <h2>Season Summary (Actual & xG) / シーズンサマリー</h2>
+            <div class="table-container">
+              <table class="table table-hover table-sm table-striped text-end" id="overall-table">
+                <thead id="overall-head" class="text-center"></thead>
+                <tbody id="overall-body"></tbody>
+              </table>
+            </div>
+
+            <h2>Last 5 Games (Form) / 直近5試合</h2>
+            <div class="table-container">
+              <table class="table table-hover table-sm table-striped text-end" id="last5-table">
+                <thead id="last5-head" class="text-center"></thead>
+                <tbody id="last5-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Sidebar (Predictions) -->
+          <div class="col-lg-3">
+            <h2>Next Match Predictions / 次節予測</h2>
+            <div id="match-preds-container"></div>
+          </div>
+        </div>
+
+        <!-- Simulation section at the bottom -->
+        <div class="row mt-4">
+          <div class="col-12">
+            <h2>Simulation Forecast (Monte Carlo) / シミュレーション予測</h2>
+            <div class="table-container">
+              <table class="table table-hover table-sm table-striped text-end" id="expected-table">
+                <thead id="expected-head" class="text-center"></thead>
+                <tbody id="expected-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- About / How to Read -->
+        <div class="about-section">
+          <h2>About this Dashboard / このダッシュボードについて</h2>
+          <div class="accordion" id="aboutAccordion">
+
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#acc-howtouse">
+                  How to read the tables / 各テーブルの見方
+                </button>
+              </h2>
+              <div id="acc-howtouse" class="accordion-collapse collapse" data-bs-parent="#aboutAccordion">
+                <div class="accordion-body">
+                  <h6>Season Summary (Actual &amp; xG)</h6>
+                  <p>Comparison of actual goals/defense vs statistical expectations for all season matches. Click headers to sort. Click team names for details.<br>
+                  <small class="text-muted">シーズン全試合の攻守実績と統計的期待値の比較テーブル。ヘッダーで並び替え、チーム名で詳細表示可能。</small></p>
+                  <ul>
+                    <li><strong>G / xG</strong>: Actual goals / Expected goals (calculated from shot quality)<br><small class="text-muted">実際の得点数 / 期待ゴール数</small></li>
+                    <li><strong>GA / xGA</strong>: Actual goals against / Expected goals against<br><small class="text-muted">実際の失点数 / 期待失点数</small></li>
+                    <li><strong>GD / xGD</strong>: Goal difference / Expected goal difference<br><small class="text-muted">実際の得失点差 / 期待得失点差</small></li>
+                    <li><strong>G-xG / GA-xGA / GD-xGD</strong>: Difference between actual and expected. <span style="color:#198754;font-weight:600;">Green (Top3)</span> indicates over-performance, <span style="color:#dc3545;font-weight:600;">Red (Bottom3)</span> indicates under-performance, often reflecting luck.<br><small class="text-muted">実績と期待値の差分。緑は期待値超、赤は期待値未達。運の影響を示唆。</small></li>
+                  </ul>
+                  <h6 class="mt-3">Last 5 Games (Form)</h6>
+                  <p>Summary of the last 5 games only, reflecting recent form and luck trends.<br><small class="text-muted">直近5試合のみの集計。短期的な調子や運の傾向を把握。</small></p>
+                  <h6 class="mt-3">Simulation Forecast (Monte Carlo)</h6>
+                  <p>Projected final standings based on 10,000 simulations of remaining matches.<br><small class="text-muted">残り全試合を1万回シミュレーションした最終順位予測。</small></p>
+                  <ul>
+                    <li><strong>xPoints</strong>: Expected points (average points in simulations)<br><small class="text-muted">期待ポイント（シミュレーション平均勝ち点）</small></li>
+                    <li><strong>Points / Played</strong>: Current actual points and games played<br><small class="text-muted">現在の勝ち点と試合数</small></li>
+                    <li><strong>P(Champion) / P(ACL Top3) / P(Relegation)</strong>: Probabilities for each outcome.<br><small class="text-muted">優勝 / ACL(3位以内) / 降格 の確率。</small></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="accordion-item">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#acc-model">
+                  About Prediction Model / 予測モデルについて
+                </button>
+              </h2>
+              <div id="acc-model" class="accordion-collapse collapse" data-bs-parent="#aboutAccordion">
+                <div class="accordion-body">
+                  <h6>Expected Goals (xG)</h6>
+                  <p>xG measures the statistical probability of a shot resulting in a goal based on its location, angle, and situation. It's widely used to objectively reflect team performance.<br><small class="text-muted">シュート状況から得点確率を算出する指標。チームの実力を客観的に反映。</small></p>
+                  <h6 class="mt-3">Score Probability Calculation / スコア確率の算出</h6>
+                  <p>Modeled using Poisson distribution adjusted with Dixon-Coles correction for low-score match frequencies. Home advantage is factored based on seasonal home/away ratios.<br><small class="text-muted">ポアソン分布とDixon-Coles補正を使用。シーズン統計に基づきホームアドバンテージを調整。</small></p>
+                  <h6 class="mt-3">Season Projection / シーズン予測</h6>
+                  <p>10,000 Monte Carlo simulations using latest score probabilities. Results reflect final rank and relegation probabilities.<br><small class="text-muted">最新のスコア確率に基づく1万回のモンテカルロシミュレーション。最終順位や降格確率を推計。</small></p>
+                  <h6 class="mt-3">Evaluation Metric — RPS / 精度指標</h6>
+                  <p>Ranked Probability Score (RPS) measures prediction accuracy. **Lower is better** (perfect = 0.000).<br><small class="text-muted">RPSは勝敗予測の精度指標。0に近いほど高精度。</small></p>
+                  <div class="d-flex flex-wrap gap-2 mt-2">
+                    <span class="badge-rps good">Excellent / 優秀: &lt; 0.20</span>
+                    <span class="badge-rps ok">Standard / 標準: 0.20–0.25</span>
+                    <span class="badge-rps bad">Check / 要確認: ≥ 0.25</span>
+                    <span class="badge-rps" style="background:#e2e3e5;color:#383d41;">Random / ランダム: ≈ 0.333</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div><!-- /accordion -->
+          <p class="text-muted mt-3" style="font-size:0.75rem;">Data Source: J.League Official Site. Predictions are simulations and do not guarantee actual results.<br>データソース: J.League 公式サイト。予測はシミュレーションであり結果を保証するものではありません。</p>
+        </div><!-- /about-section -->
+
+      </div>
+    </div>
+
+    <!-- Detail Modal -->
+    <div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="detailModalLabel">Club Details</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <h6 class="mb-2 text-secondary" id="modal-ranking-title">League Rankings</h6>
+            <div id="team-ranking-table" class="mb-4"></div>
+            <hr>
+            <h6 class="mb-2 text-secondary" id="modal-history-title">Match Results</h6>
+            <div id="match-history-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+      let appData = {
+        overall: {headers: [], rows: []},
+        last5: {headers: [], rows: []},
+        expected: {headers: [], rows: []},
+        matchPreds: []
+      };
+
+      let sortState = {
+        overall: {column: -1, asc: true},
+        last5: {column: -1, asc: true},
+        expected: {column: -1, asc: true}
+      };
+
+      let detailModal;
+      let currentModalContext = 'overall';
+
+      window.onload = function () {
+        detailModal = new bootstrap.Modal(document.getElementById("detailModal"));
+        google.script.run
+          .withSuccessHandler(initDashboard)
+          .withFailureHandler(showError)
+          .getDashboardData();
+        google.script.run
+          .withSuccessHandler(renderModelStats)
+          .getModelStats();
+      };
+
+      function initDashboard(data) {
+        if (data.error) { showError(data.error); return; }
+        document.getElementById("loading").style.display = "none";
+        document.getElementById("dashboard-content").style.display = "block";
+
+        if (data.overall && data.overall.length > 0) {
+          appData.overall.headers = data.overall[0];
+          appData.overall.rows = data.overall.slice(1);
+        }
+        if (data.last5 && data.last5.length > 0) {
+          appData.last5.headers = data.last5[0];
+          appData.last5.rows = data.last5.slice(1);
+        }
+        if (data.expected && data.expected.length > 0) {
+          appData.expected.headers = data.expected[0];
+          appData.expected.rows = data.expected.slice(1);
+        }
+        appData.matchPreds = data.matchPreds || [];
+
+        buildTable("overall");
+        buildTable("last5");
+        buildTable("expected");
+        buildMatchPreds();
+      }
+
+      function renderModelStats(stats) {
+        if (!stats) return;
+        const dateEl  = document.getElementById("sb-date");
+        const rpsEl   = document.getElementById("sb-rps");
+        const nEl     = document.getElementById("sb-n");
+        const totalEl = document.getElementById("sb-total");
+        if (dateEl && stats.lastPredDate) dateEl.textContent = stats.lastPredDate;
+        if (nEl)     nEl.textContent     = stats.recentCount || "-";
+        if (totalEl) totalEl.textContent = stats.totalCount  || "-";
+        if (rpsEl && stats.recentAvgRps !== null) {
+          const r = stats.recentAvgRps;
+          rpsEl.textContent = r.toFixed(4);
+          rpsEl.className   = "stat-val " + (r < 0.20 ? "rps-good" : r < 0.25 ? "rps-warn" : "rps-bad");
+        }
+      }
+
+      function buildTable(tableKey) {
+        let tableData = appData[tableKey];
+        if (!tableData.headers || tableData.headers.length === 0) return;
+
+        const headers = tableData.headers;
+        const rows    = tableData.rows;
+
+        // ── 差分列の検出 ──────────────────────────────────────────────
+        // ヘッダー名に「-」を含む列を差分列として扱う (例: G-xG, GA-xGA, GD-xGD)
+        // isGoodWhenPositive: true → 正値ほど優秀(G-xG, GD-xGD)
+        //                     false → 負値ほど優秀(GA-xGA)
+        const diffCols = [];
+        headers.forEach((h, idx) => {
+          if (typeof h === "string" && h.includes("-")) {
+            const isGaCol = h.toUpperCase().startsWith("GA");
+            diffCols.push({ idx, isGoodWhenPositive: !isGaCol });
+          }
+        });
+
+        // 差分列ごとに全行の数値を集めてTop3/Bottom3の閾値を算出
+        const colThresholds = {};
+        diffCols.forEach(({ idx, isGoodWhenPositive }) => {
+          const vals = rows
+            .map(r => parseFloat(r[idx]))
+            .filter(v => !isNaN(v))
+            .sort((a, b) => b - a);  // 降順
+          const N = 3;
+          colThresholds[idx] = {
+            topMin:  vals.length >= N ? vals[N - 1]    : Infinity,   // Top3の最小値
+            botMax:  vals.length >= N ? vals[vals.length - N] : -Infinity, // Bottom3の最大値
+            isGoodWhenPositive
+          };
+        });
+
+        // ── ヘッダー描画 ───────────────────────────────────────────────
+        let theadHtml = "<tr>";
+        headers.forEach((header, index) => {
+          let arrow = sortState[tableKey].column === index ? (sortState[tableKey].asc ? " ▲" : " ▼") : "";
+          let title = "";
+          if (colThresholds[index]) {
+            const g = colThresholds[index].isGoodWhenPositive;
+            title = ` title="Positive = Better than expected (${g ? 'Green' : 'Red'}) | Negative = Worse than expected (${g ? 'Red' : 'Green'}) [正値=期待値より優秀 / 負値=劣る]"`;
+          }
+          theadHtml += `<th onclick="sortTable('${tableKey}', ${index})"${title}>${header}${arrow}</th>`;
+        });
+        theadHtml += "</tr>";
+
+        // ── ボディ描画 ─────────────────────────────────────────────────
+        let tbodyHtml = "";
+        rows.forEach((row) => {
+          tbodyHtml += "<tr>";
+          row.forEach((cell, index) => {
+            let displayVal = cell;
+            let className  = (index === 0) ? "text-start team-link sticky-col" : "";
+
+            if (index === 0) {
+              // チーム名: プレフィックス除去 + クリック
+              let cleanName = (typeof cell === "string") ? cell.replace(/^\d+_/, "") : cell;
+              displayVal = `<span onclick="openTeamDetail('${cell}', '${tableKey}')">${cleanName}</span>`;
+
+            } else if (colThresholds[index] !== undefined) {
+              // 差分列: 符号付き表示 + Top3/Bottom3 色付け
+              const v   = parseFloat(cell);
+              const { topMin, botMax, isGoodWhenPositive } = colThresholds[index];
+              if (!isNaN(v)) {
+                displayVal = (v >= 0 ? "+" : "") + v.toFixed(2);
+                if (isGoodWhenPositive) {
+                  if (v >= topMin && v > 0) className += " luck-positive";
+                  else if (v <= botMax && v < 0) className += " luck-negative";
+                } else {
+                  if (v <= botMax && v < 0) className += " luck-positive";  // GA-xGA: 負値 = 少ない失点 = ラッキー
+                  else if (v >= topMin && v > 0) className += " luck-negative"; // GA-xGA: 正値 = 多い失点 = アンラッキー
+                }
+              }
+
+            } else if (typeof cell === "number") {
+              // 通常数値列
+              if (tableKey === 'expected' && index >= 8) {
+                displayVal = cell.toFixed(1) + "%";
+                if (index === 8  && cell > 30) className += " prob-win";
+                if (index === 10 && cell > 30) className += " prob-rel";
+              } else {
+                displayVal = cell.toFixed(2);
+              }
+            }
+            tbodyHtml += `<td class="${className}">${displayVal}</td>`;
+          });
+          tbodyHtml += "</tr>";
+        });
+
+        document.getElementById(tableKey + "-head").innerHTML = theadHtml;
+        document.getElementById(tableKey + "-body").innerHTML = tbodyHtml;
+      }
+
+      function buildMatchPreds() {
+        const container = document.getElementById("match-preds-container");
+        if (!appData.matchPreds || appData.matchPreds.length === 0) {
+          container.innerHTML = "<p class='text-muted'>No upcoming matches found.</p>";
+          return;
+        }
+
+        let html = "";
+        // シートの構造(B1:I16)に合わせ、ヘッダー行を飛ばすか判定
+        let startIdx = (appData.matchPreds[0][0] === "Home" || appData.matchPreds[0][0] === "") ? 1 : 0;
+
+        for (let i = startIdx; i < appData.matchPreds.length; i++) {
+          const row = appData.matchPreds[i];
+          if (!row || row.length < 5 || !row[0]) continue;
+
+          const home = row[0].toString().replace(/^\d+_/, "");
+          const away = row[1].toString().replace(/^\d+_/, "");
+          const formatProb = (v) => {
+            let n = parseFloat(v);
+            if (isNaN(n)) return "-";
+            if (n > 0 && n <= 1) n *= 100;
+            return n.toFixed(0) + "%";
+          };
+          const homeXg = parseFloat(row[5]);
+          const awayXg = parseFloat(row[6]);
+          const homeXgStr = isNaN(homeXg) ? "" : homeXg.toFixed(2);
+          const awayXgStr = isNaN(awayXg) ? "" : awayXg.toFixed(2);
+          html += `
+            <div class="match-card">
+              <div class="match-teams">${home} (${homeXgStr}) vs (${awayXgStr}) ${away}</div>
+              <div class="match-probs">Home win: ${formatProb(row[2])} | Draw: ${formatProb(row[3])} | Away win: ${formatProb(row[4])}</div>
+              <div class="match-score">Most Likely Scores:<br><span>${row[7]}</span></div>
+            </div>
+          `;
+        }
+        container.innerHTML = html;
+      }
+
+      function sortTable(tableKey, colIndex) {
+        let isAsc = sortState[tableKey].column === colIndex ? !sortState[tableKey].asc : true;
+        sortState[tableKey] = {column: colIndex, asc: isAsc};
+        appData[tableKey].rows.sort((a, b) => {
+          const toNum = (v) => {
+            if (typeof v === "number") return v;
+            if (typeof v === "string") {
+              let s = v.replace(/%$/, "").trim();
+              if (s === "" || isNaN(s)) return null;
+              return parseFloat(s);
+            }
+            return null;
+          };
+          let valA = a[colIndex], valB = b[colIndex];
+          let nA = toNum(valA), nB = toNum(valB);
+          if (nA !== null && nB !== null) return isAsc ? nA - nB : nB - nA;
+          let sA = String(valA), sB = String(valB);
+          return isAsc ? sA.localeCompare(sB) : sB.localeCompare(sA);
+        });
+        buildTable(tableKey);
+      }
+
+      function openTeamDetail(teamName, tableKey) {
+        currentModalContext = tableKey;
+        let cleanName = teamName.replace(/^\d+_/, "");
+        document.getElementById("detailModalLabel").innerText = cleanName;
+        document.getElementById("modal-ranking-title").innerText = (tableKey === 'last5') ? "League Rankings (Form - Last 5)" : "League Rankings (Overall)";
+        document.getElementById("modal-history-title").innerText = (tableKey === 'last5') ? "Match Results (Last 5 Games)" : "Match Results (Full Timeline)";
+
+        let sourceKey = (tableKey === 'last5') ? 'last5' : 'overall';
+        let rankingHtml = `
+          <table class="table table-sm table-bordered text-center align-middle" style="font-size: 0.9rem;">
+            <thead class="table-light">
+              <tr><th style="width: 34%;">Metric</th><th style="width: 33%;">Actual</th><th style="width: 33%;">Expected</th></tr>
+            </thead>
+            <tbody>
+              ${renderRankRow("G", 1, 2, false, teamName, sourceKey)}
+              ${renderRankRow("GA", 4, 5, true, teamName, sourceKey)}
+              ${renderRankRow("GD", 7, 8, false, teamName, sourceKey)}
+            </tbody>
+          </table>
+        `;
+        document.getElementById("team-ranking-table").innerHTML = rankingHtml;
+        document.getElementById("match-history-list").innerHTML = '<div class="text-center py-3"><div class="spinner-border spinner-border-sm text-secondary"></div></div>';
+        detailModal.show();
+        google.script.run.withSuccessHandler(renderTeamHistory).getMatchResultsForTeam(teamName);
+      }
+
+      function renderRankRow(label, actCol, expCol, lowerBetter, teamName, tableKey) {
+        const getRankAndVal = (idx, isLowerBetter) => {
+          let rows = [...appData[tableKey].rows];
+          const teamRow = rows.find(r => r[0] === teamName);
+          const teamVal = teamRow ? (parseFloat(teamRow[idx]) || 0) : null;
+          if (teamVal === null) return "-";
+          rows.sort((a, b) => {
+            let vA = parseFloat(a[idx]) || 0, vB = parseFloat(b[idx]) || 0;
+            return isLowerBetter ? vA - vB : vB - vA;
+          });
+          let rank = rows.findIndex(r => r[0] === teamName) + 1;
+          return `${rank} (${teamVal.toFixed(2)})`;
+        };
+        return `<tr><th class="table-light text-start ps-3">${label}</th><td>${getRankAndVal(actCol, lowerBetter)}</td><td>${getRankAndVal(expCol, lowerBetter)}</td></tr>`;
+      }
+
+      function renderTeamHistory(data) {
+        if (data.error) { document.getElementById("match-history-list").innerHTML = data.error; return; }
+        let matches = (currentModalContext === 'last5') ? data.matches.slice(0, 5) : data.matches;
+        document.getElementById("match-history-list").innerHTML = matches.map(m => {
+          let hName, aName, hAct, aAct, hExp, aExp;
+          let myClean = m.myTeam.replace(/^\d+_/, "");
+          let oppClean = m.opponent.replace(/^\d+_/, "");
+          if (m.ha === 'H') {
+            hName = myClean; aName = oppClean; hAct = m.g; aAct = m.ga; hExp = m.xg; aExp = m.xga;
+          } else {
+            hName = oppClean; aName = myClean; hAct = m.ga; aAct = m.g; hExp = m.xga; aExp = m.xg;
+          }
+          return `
+            <div class="border-bottom py-2" style="font-size: 0.85rem;">
+              <div class="text-muted small mb-1">${m.dateStr}</div>
+              <div class="d-flex justify-content-between align-items-center">
+                <span class="text-truncate" style="flex:1;">${hName}</span>
+                <span class="mx-2 text-center" style="flex:0 0 auto; min-width: 160px;">
+                  <strong class="fs-6">${hAct}</strong> <small class="text-muted">(${hExp.toFixed(2)})</small>
+                  <span class="mx-1">-</span>
+                  <small class="text-muted">(${aExp.toFixed(2)})</small> <strong class="fs-6">${aAct}</strong>
+                </span>
+                <span class="text-truncate text-end" style="flex:1;">${aName}</span>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      function showError(err) { document.getElementById("loading").innerHTML = `<div class="alert alert-danger m-3">${err}</div>`; }
+    </script>
+  </body>
+</html>

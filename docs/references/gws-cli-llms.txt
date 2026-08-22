@@ -1,0 +1,84 @@
+# gws-cli リファレンス（エージェント向け）
+
+`gws-cli` は Google Sheets API の薄いラッパー CLI ツール。
+認証情報の管理・コマンドの使い方の要点をまとめる。
+
+**⚠️ SECURITY:** `spreadsheet_id` や認証トークンをログ・外部サービスに出力しないこと。
+
+---
+
+## 認証
+
+```bash
+# 初回ログイン（ブラウザが開く）
+gws auth login
+
+# 認証状態の確認
+gws auth status
+
+# ログアウト（トークン失効）
+gws auth revoke
+```
+
+認証情報の保存場所: `~/.config/gws/` (git 管理外・絶対にコミットしないこと)
+
+---
+
+## データ読み込み
+
+```bash
+# シートの範囲読み込み
+gws sheets spreadsheets values get \
+  --params '{"spreadsheetId":"SHEET_ID","range":"SheetName!A:F"}'
+```
+
+Python からの呼び出しパターン（`j_league_lib.py`）:
+```python
+params_json = json.dumps({
+    "spreadsheetId": config["spreadsheet_id"],
+    "range": f"{sheet_name}!A:F",
+})
+result = subprocess.run(
+    ["gws", "sheets", "spreadsheets", "values", "get", "--params", params_json],
+    check=True, capture_output=True, text=True
+)
+data = json.loads(result.stdout)
+```
+
+---
+
+## データ書き込み
+
+```bash
+# シートのクリア
+gws sheets spreadsheets values clear \
+  --params '{"spreadsheetId":"SHEET_ID","range":"SheetName!A:Z"}'
+
+# 値の更新（上書き）
+gws sheets spreadsheets values update \
+  --params '{"spreadsheetId":"SHEET_ID","range":"SheetName!A1","valueInputOption":"RAW"}' \
+  --json '{"values":[["col1","col2"],["val1","val2"]]}'
+
+# 値の追記
+gws sheets spreadsheets values append \
+  --params '{"spreadsheetId":"SHEET_ID","range":"SheetName","valueInputOption":"RAW"}' \
+  --json '{"values":[["val1","val2"]]}'
+```
+
+---
+
+## よくあるエラーと対処
+
+| エラー | 原因 | 対処 |
+| :--- | :--- | :--- |
+| `Authentication failed` | トークン期限切れ | `gws auth revoke && gws auth login` |
+| `429 Too Many Requests` | API レート制限 | 数分待って再試行 |
+| `403 Forbidden` | Spreadsheet へのアクセス権なし | オーナーに共有を依頼 |
+| `404 Not Found` | `spreadsheet_id` または シート名が誤り | `config.json` を確認 |
+
+---
+
+## レート制限の考慮
+
+- Google Sheets API の無料枠: 読み取り 60 req/min、書き込み 60 req/min （ユーザーごと）
+- 本システムの対策: バッチ更新 (`upload_to_spreadsheet`) でシートごとに 2 リクエスト（clear + update）に抑える

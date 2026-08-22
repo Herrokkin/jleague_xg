@@ -1,0 +1,17 @@
+{
+  "season": "2026-27",
+  "season_start_date": "2026-08-07",
+  "pk_xg_value": 0.76,
+  "total_matchdays": 38,
+  "teams_count": 20,
+  "spreadsheet_id": "YOUR_SPREADSHEET_ID_HERE",
+  "sheets": {
+    "results":            "2026-27_Result",
+    "expected_standings": "2026-27_ExpectedStandings",
+    "match_probs":        "2026-27_MatchProbs",
+    "model_evaluation":   "2026-27_ModelEvaluation"
+  },
+  "team_mapping": {
+    "鹿島":   "01_鹿島アントラーズ"
+  }
+}

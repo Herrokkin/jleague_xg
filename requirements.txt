@@ -1,0 +1,9 @@
+pandas
+numpy
+scipy
+permutations
+playwright==1.42.0
+greenlet
+pyee
+typing_extensions
+pytest

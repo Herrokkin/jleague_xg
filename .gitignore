@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# 仮想環境
+venv/
+.venv/
+env/
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# 実行時に自動生成されるファイル
+output/
+*.log
+
+# スクレイパーが自動更新するファイル (手動管理対象外)
+input/
+data/
+
+# 機密設定 (spreadsheet_id を含む) — config.json.example をテンプレートとして使用
+# 環境変数 SPREADSHEET_ID で上書き可能
+config.json
+*.pem
+*.key
+*.token
+*.enc
+.env
+.env.*
+token_cache.json
+credentials*.json
+
+# エディタ・ツール
+.vscode/
+.idea/
+.claude/
+*.swp
+*.swo
+
+# 独自インストール
+.playwright-browsers/
+

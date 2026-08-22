@@ -1,0 +1,101 @@
+# Playwright リファレンス（エージェント向け）
+
+本プロジェクトでは `scraper.py` / `bulk_scrape.py` で Playwright (Python) を使用。
+スクレイピングロジックを変更する場合に参照すること。
+
+---
+
+## インストール
+
+```bash
+pip install playwright
+playwright install chromium
+```
+
+---
+
+## 基本パターン（async/await）
+
+```python
+from playwright.async_api import async_playwright
+import asyncio
+
+async def scrape():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await page.goto("https://example.com")
+
+        # 要素の待機（推奨: load_state または wait_for_selector）
+        await page.wait_for_load_state("networkidle")
+
+        # テキスト取得
+        text = await page.inner_text("css-selector")
+
+        # 複数要素の取得
+        elements = await page.query_selector_all(".match-row")
+        for el in elements:
+            value = await el.get_attribute("data-xg")
+
+        await browser.close()
+        return text
+
+asyncio.run(scrape())
+```
+
+---
+
+## セレクタの優先順位（本プロジェクトの方針）
+
+1. **CSS セレクタ** — `page.query_selector(".class-name")` が最も高速
+2. **XPath** — 構造が複雑な場合のフォールバック
+3. **テキスト検索** — `page.get_by_text()` は最後の手段
+
+---
+
+## タイムアウト設定
+
+```python
+# デフォルト 30 秒 → 本プロジェクトでは 60 秒に延長
+page.set_default_timeout(60_000)
+
+# 特定アクションのみ延長
+await page.goto(url, timeout=60_000)
+```
+
+---
+
+## 本プロジェクト固有の注意事項
+
+### プロセスのゾンビ化防止
+```python
+# ✅ 必ず with ブロックまたは try/finally でクローズ
+async with async_playwright() as p:
+    browser = await p.chromium.launch()
+    try:
+        # ... 処理 ...
+    finally:
+        await browser.close()
+```
+
+### サイト構造変更の検知
+```python
+# xG の値が取得できなかった場合はエラーとして扱う
+xg_value = await el.get_attribute("data-xg")
+if xg_value is None:
+    raise ValueError(f"xG data not found for match {match_id}. Site structure may have changed.")
+```
+
+### ヘッドレスモード
+- 本番環境: `headless=True`（デフォルト）
+- デバッグ時: `headless=False` で実際のブラウザを確認可能
+
+---
+
+## よくあるエラーと対処
+
+| エラー | 原因 | 対処 |
+| :--- | :--- | :--- |
+| `TimeoutError` | ページの読み込みが遅い | `timeout` を延長 / `wait_for_load_state` を追加 |
+| `ElementNotFound` | セレクタが存在しない | サイト構造変更を確認 → セレクタ修正 |
+| `Executable not found` | Chromium が未インストール | `playwright install chromium` |
