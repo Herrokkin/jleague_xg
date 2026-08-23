@@ -4,15 +4,15 @@
 const MOCK_DATA = {
   getDashboardData: {
     overall: [
-      ["Team", "G", "xG", "npxG", "G-xG", "GA", "xGA", "npxGA", "GA-xGA", "GD", "xGD", "GD-xGD"],
-      ["1_Kashima Antlers", 10, 8.5, 7.7, 1.5, 5, 6.2, 6.2, -1.2, 5, 2.3, 2.7],
-      ["2_Machida Zelvia", 9, 9.2, 9.2, -0.2, 6, 5.8, 5.0, 0.2, 3, 3.4, -0.4],
-      ["3_Sanfrecce Hiroshima", 8, 10.1, 10.1, -2.1, 4, 4.5, 4.5, -0.5, 4, 5.6, -1.6]
+      ["Team", "G", "xG", "npxG", "G-xG", "GA", "xGA", "npxGA", "GA-xGA", "GD", "xGD", "npxGD", "GD-xGD"],
+      ["1_Kashima Antlers", 10, 8.5, 7.7, 1.5, 5, 6.2, 6.2, -1.2, 5, 2.3, 1.5, 2.7],
+      ["2_Machida Zelvia", 9, 9.2, 9.2, -0.2, 6, 5.8, 5.0, 0.2, 3, 3.4, 4.2, -0.4],
+      ["3_Sanfrecce Hiroshima", 8, 10.1, 10.1, -2.1, 4, 4.5, 4.5, -0.5, 4, 5.6, 5.6, -1.6]
     ],
     last5: [
-      ["Team", "G", "xG", "npxG", "G-xG", "GA", "xGA", "npxGA", "GA-xGA", "GD", "xGD", "GD-xGD"],
-      ["1_Kashima Antlers", 3, 2.1, 1.3, 0.9, 1, 1.5, 1.5, -0.5, 2, 0.6, 1.4],
-      ["2_Machida Zelvia", 2, 2.5, 2.5, -0.5, 2, 1.8, 1.0, 0.2, 0, 0.7, -0.7]
+      ["Team", "G", "xG", "npxG", "G-xG", "GA", "xGA", "npxGA", "GA-xGA", "GD", "xGD", "npxGD", "GD-xGD"],
+      ["1_Kashima Antlers", 3, 2.1, 1.3, 0.9, 1, 1.5, 1.5, -0.5, 2, 0.6, -0.2, 1.4],
+      ["2_Machida Zelvia", 2, 2.5, 2.5, -0.5, 2, 1.8, 1.0, 0.2, 0, 0.7, 1.5, -0.7]
     ],
     expected: [
       ["Team", "xPoints", "Points", "Played", "Goals", "xG/G", "GA", "xGA/G", "Champion", "ACL Top3", "Relegation"],

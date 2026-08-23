@@ -23,8 +23,8 @@ function doGet() {
 function getDashboardData() {
   const cache = CacheService.getScriptCache();
   const hourKey = Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyyMMddHH");
-  // v8: npxG/npxGA列追加に伴うDashboardシートの列拡張(A:J→A:L, L:U→N:Y)でキャッシュ内容が変わるためバージョンを上げる
-  const cacheKey = "dashboard_summary_v8_" + hourKey;
+  // v9: npxGD列追加に伴うDashboardシートの列拡張(A:L→A:M, N:Y→O:Z)でキャッシュ内容が変わるためバージョンを上げる
+  const cacheKey = "dashboard_summary_v9_" + hourKey;
   const cachedData = cache.get(cacheKey);
 
   if (cachedData) {
@@ -34,13 +34,13 @@ function getDashboardData() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
   // 1. ダッシュボードシート取得 (Summary & Last 5)
-  // 列構成: Team, Goals, xG, npxG, Goals-xG, GA, xGA, npxGA, GA-xGA, GD, xGD, GD-xGD (12列)
+  // 列構成: Team, Goals, xG, npxG, Goals-xG, GA, xGA, npxGA, GA-xGA, GD, xGD, npxGD, GD-xGD (13列)
   let dashSheet = ss.getSheetByName(CONFIG.DASHBOARD_SHEET);
   let overallData = [];
   let last5Data = [];
   if (dashSheet) {
-    overallData = dashSheet.getRange("A4:L24").getValues();
-    last5Data = dashSheet.getRange("N4:Y24").getValues();
+    overallData = dashSheet.getRange("A4:M24").getValues();
+    last5Data = dashSheet.getRange("O4:AA24").getValues();
   }
 
   // 2. 予測順位シート取得 (Expected Standings & Rank Probs)
