@@ -12,6 +12,7 @@ Ranked Probability Score (RPS) を計算して 2026-27_ModelEvaluation に追記
   5. predict_match_probs.py  → 2026-27_MatchProbs を今節の予測で上書き
 """
 
+import argparse
 import logging
 import pandas as pd
 import numpy as np
@@ -40,15 +41,20 @@ def parse_pct(s):
 def main():
     """前回予測の RPS を計算し、評価シートに追記する"""
     lib.setup_logging()
-    config = lib.load_config()
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--league", default="j1", choices=["j1", "j2", "j3"])
+    args = parser.parse_args()
+
+    config = lib.load_config(league=args.league)
     if not config:
         return
 
     # ------------------------------------------------------------------
-    # 1. 前回の予測を読み込む (output/latest_match_probs.csv)
+    # 1. 前回の予測を読み込む (output/latest_match_probs_<league>.csv)
     # ------------------------------------------------------------------
     logger.info("前回の予測データを読み込み中...")
-    pred_csv = "./output/latest_match_probs.csv"
+    pred_csv = f"./output/latest_match_probs_{args.league}.csv"
     if not os.path.exists(pred_csv):
         logger.info("前回の予測データがありません。スキップします。")
         return
@@ -65,7 +71,7 @@ def main():
     # 2. 最新の試合結果を読み込む (data/results.csv)
     # ------------------------------------------------------------------
     logger.info("試合結果データを読み込み中...")
-    result_wide = lib.load_and_preprocess_data()
+    result_wide = lib.load_and_preprocess_data(config=config)
     if result_wide is None:
         logger.warning("試合結果 CSV が見つかりません。スキップします。")
         return

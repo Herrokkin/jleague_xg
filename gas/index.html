@@ -122,6 +122,33 @@
       .status-bar .rps-warn  { color: #fd7e14 !important; }
       .status-bar .rps-bad   { color: #dc3545 !important; }
 
+      /* League switcher (top menu, jleague.jp 風) */
+      .league-switcher {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 16px;
+      }
+      .league-btn {
+        border: none;
+        background: #e9ecef;
+        color: #495057;
+        font-weight: 700;
+        font-size: 0.95rem;
+        padding: 8px 22px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background-color 0.15s, color 0.15s;
+      }
+      .league-btn:hover { background: #dee2e6; }
+      .league-btn.active {
+        background: #0d6efd;
+        color: #fff;
+      }
+      .league-btn:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+
       /* About accordion */
       .about-section { margin-top: 40px; border-top: 1px solid #dee2e6; padding-top: 20px; }
       .about-section .accordion-button { font-size: 0.9rem; font-weight: 600; }
@@ -137,7 +164,12 @@
   </head>
   <body>
     <div class="container-fluid">
-      <h1 class="mb-4">J1 xG Dashboard 2026/27</h1>
+      <div class="league-switcher" id="league-switcher">
+        <button class="league-btn active" data-league="j1" onclick="loadLeague('j1')">J1</button>
+        <button class="league-btn" data-league="j2" onclick="loadLeague('j2')">J2</button>
+        <button class="league-btn" data-league="j3" onclick="loadLeague('j3')">J3</button>
+      </div>
+      <h1 class="mb-4" id="main-title">J1 xG Dashboard 2026/27</h1>
 
       <div id="loading">
         <div class="spinner-border text-primary" role="status"></div>
@@ -296,22 +328,58 @@
 
       let detailModal;
       let currentModalContext = 'overall';
+      let currentLeague = 'j1';
 
       window.onload = function () {
         detailModal = new bootstrap.Modal(document.getElementById("detailModal"));
+        loadLeague('j1');
+      };
+
+      // J1/J2/J3 切替 (jleague.jp の上部メニューと同様の挙動)
+      function loadLeague(league) {
+        currentLeague = league;
+
+        // ボタンのアクティブ表示切替
+        document.querySelectorAll("#league-switcher .league-btn").forEach((btn) => {
+          const isActive = btn.dataset.league === league;
+          btn.classList.toggle("active", isActive);
+        });
+
+        // 切替中はローディング画面に戻す (初回ロードと同じ体験に統一)
+        document.getElementById("loading").style.display = "block";
+        document.getElementById("loading").innerHTML =
+          '<div class="spinner-border text-primary" role="status"></div><p class="mt-2">Loading data...</p>';
+        document.getElementById("dashboard-content").style.display = "none";
+
+        // 前のリーグの表示状態を残さないようリセット
+        appData = {
+          overall: {headers: [], rows: []},
+          last5: {headers: [], rows: []},
+          expected: {headers: [], rows: []},
+          matchPreds: []
+        };
+        sortState = {
+          overall: {column: -1, asc: true},
+          last5: {column: -1, asc: true},
+          expected: {column: -1, asc: true}
+        };
+
         google.script.run
           .withSuccessHandler(initDashboard)
           .withFailureHandler(showError)
-          .getDashboardData();
+          .getDashboardData(league);
         google.script.run
           .withSuccessHandler(renderModelStats)
-          .getModelStats();
-      };
+          .getModelStats(league);
+      }
 
       function initDashboard(data) {
         if (data.error) { showError(data.error); return; }
         document.getElementById("loading").style.display = "none";
         document.getElementById("dashboard-content").style.display = "block";
+
+        const label = data.leagueLabel || currentLeague.toUpperCase();
+        document.getElementById("main-title").textContent = `${label} xG Dashboard 2026/27`;
 
         if (data.overall && data.overall.length > 0) {
           appData.overall.headers = data.overall[0];
@@ -526,7 +594,7 @@
         document.getElementById("team-ranking-table").innerHTML = rankingHtml;
         document.getElementById("match-history-list").innerHTML = '<div class="text-center py-3"><div class="spinner-border spinner-border-sm text-secondary"></div></div>';
         detailModal.show();
-        google.script.run.withSuccessHandler(renderTeamHistory).getMatchResultsForTeam(teamName);
+        google.script.run.withSuccessHandler(renderTeamHistory).getMatchResultsForTeam(teamName, currentLeague);
       }
 
       function renderRankRow(label, actCol, expCol, lowerBetter, teamName, tableKey) {

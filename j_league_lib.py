@@ -58,18 +58,35 @@ def setup_logging(log_file: str = LOG_FILE, level: int = logging.DEBUG) -> None:
 # 設定・シート名ユーティリティ
 # ---------------------------------------------------------------------------
 
-def load_config(config_path=CONFIG_FILE):
-    """メイン設定ファイルを読み込む。SPREADSHEET_ID 環境変数で spreadsheet_id を上書き可能。"""
+def load_config(config_path=CONFIG_FILE, league="j1"):
+    """
+    設定ファイルを読み込む。SPREADSHEET_ID 環境変数で spreadsheet_id を上書き可能。
+
+    "leagues" キーを持つ新フォーマット(J1/J2/J3対応)の場合は `league` 引数で
+    指定したリーグの設定を展開し、共通の spreadsheet_id を注入したフラットな
+    dict を返す(下流コードは従来通り config["sheets"] 等でアクセスできる)。
+    "leagues" キーが無い旧フォーマットの場合はそのまま返す(後方互換)。
+    """
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            config = json.load(f)
-        spreadsheet_id = os.environ.get("SPREADSHEET_ID")
-        if spreadsheet_id:
-            config["spreadsheet_id"] = spreadsheet_id
-        return config
+            raw = json.load(f)
     except FileNotFoundError:
         logger.error("Config not found at %s", config_path)
         return None
+
+    if "leagues" in raw:
+        if league not in raw["leagues"]:
+            logger.error("Unknown league '%s' in %s", league, config_path)
+            return None
+        config = dict(raw["leagues"][league])
+        config["spreadsheet_id"] = raw.get("spreadsheet_id")
+    else:
+        config = raw
+
+    spreadsheet_id = os.environ.get("SPREADSHEET_ID")
+    if spreadsheet_id:
+        config["spreadsheet_id"] = spreadsheet_id
+    return config
 
 
 def get_sheet_name(config, key):
@@ -403,9 +420,11 @@ def load_and_preprocess_data(source=None, config=None):
     """
     ローカル CSV または DataFrame を幅広フォーマットに変換する。
     source=None の場合は DATA_FILE (真実の源況 CSV) から自動読み込む。
+    config が指定されている場合は config["data_file"] (リーグ別CSV) を優先する。
     """
     if source is None:
-        source = read_from_csv()
+        csv_path = config.get("data_file") if config else None
+        source = read_from_csv(csv_path) if csv_path else read_from_csv()
         if source is None:
             return None
 

@@ -3,29 +3,47 @@
 本システムで扱う全データの論理構造と制約。
 **自動生成ではなく手動管理中。** データ構造を変更した場合は必ずこのファイルを更新すること。
 
-**最終更新:** 2026-04-19
+**最終更新:** 2026-09-26
+
+> ⚠️ **既知の乖離修正 (2026-09-26):** 本ファイルは長らく `2026_` シート命名・8行/試合固定（PK/PKA無し）を記載していたが、実際の運用は `2026-27_` シート命名・**12行/試合固定（G/GA/xG/xGA/PK/PKA × 2チーム）** で行われている（PK/PKA 追加、シーズン切替の反映漏れ）。以下は実データに合わせて修正済み。
+
+---
+
+## 0. マルチリーグ対応（J1/J2/J3）
+
+`config.json` は 2026-09-26 のJ2/J3対応で `leagues.{j1,j2,j3}` 構造にネスト化された。各リーグは以下を個別に持つ:
+
+| キー | 説明 | 例（J2） |
+| :--- | :--- | :--- |
+| `data_file` | ローカルCSVパス（Source of Truth、リーグ別に分離） | `data/results_j2.csv` |
+| `stats_file` | 説明変数CSVパス | `data/stats_j2.csv` |
+| `match_list_file` | 次節対戦カードの一時ファイル | `input/match_list_j2.txt` |
+| `fixture_category` | J.League公式サイトのURLカテゴリ | `j2` |
+| `sheets.*` | Spreadsheetシート名（同一スプレッドシート内、`J2_`/`J3_` prefix） | `2026-27_J2_Result` |
+| `team_mapping` | 生スクレイピング名 → 正規化名（複数キーが同じ値にエイリアスされる場合あり。地域略称と正式名の両方が観測されたため） | `"仙台"` / `"ベガルタ仙台"` → `"03_ベガルタ仙台"` |
+
+`spreadsheet_id` は全リーグ共通のためトップレベルに残置。各スクリプトは `--league {j1,j2,j3}` 引数（デフォルト `j1`）でリーグを指定する。
 
 ---
 
 ## 1. results.csv — 試合結果（Source of Truth）
 
-**パス:** `data/results.csv`
-**フォーマット:** Long format（1行 = 1チーム × 1試合 × 1指標）
+**パス:** `data/results.csv`（J1）/ `data/results_j2.csv`（J2）/ `data/results_j3.csv`（J3）
+**フォーマット:** Long format（1行 = 1チーム × 1試合 × 1指標、**12行/試合固定**）
 **エンコーディング:** UTF-8 BOM付き (`utf-8-sig`)
 
 | カラム名 | 型 | 必須 | 説明 | 例 |
 | :--- | :--- | :--- | :--- | :--- |
-| `MatchID` | String | ✅ | 試合の一意識別子 | `"2026-04-15_urawa_sanfrecce"` |
 | `Match Date` | Date (YYYY/MM/DD) | ✅ | 試合開催日 | `"2026/04/15"` |
-| `Team` | String | ✅ | チーム名（正規化済み） | `"浦和レッズ"` |
+| `Team` | String | ✅ | チーム名（`NN_正式名` の連番プレフィックス付き） | `"03_浦和レッズ"` |
 | `Home or Away` | Enum("H","A") | ✅ | ホーム/アウェイ区分 | `"H"` |
-| `Result Type` | Enum("G","GA","xG","xGA") | ✅ | 指標の種類 | `"xG"` |
+| `Result Type` | Enum("G","GA","xG","xGA","PK","PKA") | ✅ | 指標の種類 | `"xG"` |
 | `Value` | Float | ✅ | 指標値 | `1.35` |
 
 **制約:**
-- `MatchID` + `Team` + `Result Type` の組み合わせでユニーク
+- `Match Date` + `Team` + `Result Type` の組み合わせでユニーク（`MatchID` 列は現状使用していない）
 - `Value` は非負数（`xG >= 0`, `G >= 0`）
-- `Result Type` は `G`（実得点）, `GA`（失点）, `xG`（期待得点）, `xGA`（期待失点）の4種類のみ
+- `Result Type` は `G`（実得点）, `GA`（失点）, `xG`（期待得点）, `xGA`（期待失点）, `PK`（PK獲得数）, `PKA`（被PK数）の6種類。**1試合1チームあたり必ずこの順で6行**（GAS `code.gs` の `getMatchResultsForTeam` が `RECORDS_PER_TEAM=6` の固定歩進で読むため、順序が崩れると集計・モーダル表示が破綻する）
 
 **Wide format への変換:**
 `j_league_lib.load_and_preprocess_data()` が pivot_table で幅広変換し、以下の形式に変換する:
@@ -49,9 +67,9 @@
 
 ---
 
-## 3. Spreadsheet — 2026_MatchProbs（次節確率）
+## 3. Spreadsheet — <season>_MatchProbs（次節確率）
 
-**シート名:** `2026_MatchProbs`（`config.json` の `sheets.match_probs` で設定）
+**シート名:** `2026-27_MatchProbs`（J1）/ `2026-27_J2_MatchProbs`（J2）/ `2026-27_J3_MatchProbs`（J3）。`config.json` の `leagues.<league>.sheets.match_probs` で設定
 
 | カラム名 | 型 | 説明 |
 | :--- | :--- | :--- |
@@ -67,9 +85,9 @@
 
 ---
 
-## 4. Spreadsheet — 2026_ExpectedStandings（順位予測）
+## 4. Spreadsheet — <season>_ExpectedStandings（順位予測）
 
-**シート名:** `2026_ExpectedStandings`（`config.json` の `sheets.expected_standings` で設定）
+**シート名:** `2026-27_ExpectedStandings`（J1）/ `2026-27_J2_ExpectedStandings`（J2）/ `2026-27_J3_ExpectedStandings`（J3）。`config.json` の `leagues.<league>.sheets.expected_standings` で設定
 
 | カラム名 | 型 | 説明 |
 | :--- | :--- | :--- |
@@ -84,9 +102,9 @@
 
 ---
 
-## 5. Spreadsheet — 2026_ModelEvaluation（評価ログ）
+## 5. Spreadsheet — <season>_ModelEvaluation（評価ログ）
 
-**シート名:** `2026_ModelEvaluation`（`config.json` の `sheets.model_evaluation` で設定）
+**シート名:** `2026-27_ModelEvaluation`（J1）/ `2026-27_J2_ModelEvaluation`（J2）/ `2026-27_J3_ModelEvaluation`（J3）。`config.json` の `leagues.<league>.sheets.model_evaluation` で設定
 
 | カラム名 | 型 | 説明 |
 | :--- | :--- | :--- |

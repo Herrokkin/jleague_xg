@@ -27,10 +27,23 @@ logger = logging.getLogger(__name__)
 # ユーティリティ
 # ---------------------------------------------------------------------------
 
-def load_config(config_path="config.json"):
-    """SPREADSHEET_ID 環境変数で spreadsheet_id を上書き可能。"""
+def load_config(config_path="config.json", league="j1"):
+    """
+    SPREADSHEET_ID 環境変数で spreadsheet_id を上書き可能。
+    "leagues" キーを持つ新フォーマットの場合は指定リーグの設定を展開する
+    (j_league_lib.load_config と同じロジック。後方互換のため両ファイルに実装を保持)。
+    """
     with open(config_path, "r", encoding="utf-8") as f:
-        config = json.load(f)
+        raw = json.load(f)
+
+    if "leagues" in raw:
+        if league not in raw["leagues"]:
+            raise ValueError(f"Unknown league '{league}' in {config_path}")
+        config = dict(raw["leagues"][league])
+        config["spreadsheet_id"] = raw.get("spreadsheet_id")
+    else:
+        config = raw
+
     spreadsheet_id = os.environ.get("SPREADSHEET_ID")
     if spreadsheet_id:
         config["spreadsheet_id"] = spreadsheet_id
@@ -340,7 +353,10 @@ def backfill_results_sheet(config):
 # (team_emb_l.webp の background-position) を、試合一覧ページの同スプライト位置と
 # 突き合わせて home/away を判定する。
 
-FIXTURES_URL = "https://www.jleague.jp/j1/match/search-list/?category=j1"
+def get_fixtures_url(config):
+    """リーグ別の試合一覧URLを組み立てる (J1/J2/J3対応)。"""
+    category = config.get("fixture_category", "j1")
+    return f"https://www.jleague.jp/{category}/match/search-list/?category={category}"
 
 _SPRITE_POS_RE = re.compile(r'background-position:\s*(-?\d+)px\s*(-?\d+)px')
 _XG_TEXT_RE = re.compile(
@@ -454,10 +470,25 @@ def extract_fixture_cards(page):
     return raw_cards
 
 
-def locate_date_cards(page, target_date, max_back=3):
+def _parse_card_date(date_str):
+    """カードの日付文字列 ('YYYY/M/D' 形式) を datetime に変換する。失敗時は None。"""
+    try:
+        y, m, d = date_str.split("/")
+        return datetime(int(y), int(m), int(d))
+    except (ValueError, AttributeError):
+        return None
+
+
+def locate_date_cards(page, target_date, max_back=60):
     """
     試合一覧ページで対象日のカードを探す。見つからなければ「前の期間」ボタンを
-    クリックして遡り、最大 max_back 回リトライする。
+    クリックして遡る。
+
+    ★ シーズン開幕直後まで遡る一括バックフィル (bulk_scrape.py) に対応するため、
+    固定回数(旧: max_back=3)ではなく、表示中カードの最古日付が target_date を
+    下回った時点で「その日は元々試合が無い(オフ日)」と判定して早期終了する。
+    まだ target_date に届いていない(表示中カードが全て target_date より新しい)
+    場合のみ遡り続ける。max_back は無限ループ防止の安全上限。
     """
     target_str = f"{target_date.year}/{target_date.month}/{target_date.day}"
     for attempt in range(max_back + 1):
@@ -465,6 +496,12 @@ def locate_date_cards(page, target_date, max_back=3):
         matched = [c for c in cards if c["date"] == target_str]
         if matched:
             return matched
+
+        card_dates = [d for d in (_parse_card_date(c["date"]) for c in cards) if d is not None]
+        if card_dates and min(card_dates) <= target_date:
+            # 表示範囲が target_date 以前まで到達済み → 該当日に試合が無い(オフ日)と確定
+            break
+
         if attempt < max_back:
             try:
                 page.locator('[aria-label="前の期間"]').first.click(timeout=5000)
@@ -588,8 +625,7 @@ def goto_with_retry(page, url, timeout=30000, wait_ms=5000):
 # メイン処理
 # ---------------------------------------------------------------------------
 
-def scrape_daily_matches(target_date_str):
-    config      = load_config()
+def scrape_daily_matches(target_date_str, config):
     target_date = datetime.strptime(target_date_str, "%Y/%m/%d")
 
     # ★ 改善 2-2: 冪等性チェック — 当日データが既に記録されているチームを取得
@@ -609,9 +645,10 @@ def scrape_daily_matches(target_date_str):
         )
         page = context.new_page()
 
-        print(f"[INFO] 試合一覧へアクセス: {FIXTURES_URL}")
+        fixtures_url = get_fixtures_url(config)
+        print(f"[INFO] 試合一覧へアクセス: {fixtures_url}")
         try:
-            goto_with_retry(page, FIXTURES_URL, wait_ms=3000)
+            goto_with_retry(page, fixtures_url, wait_ms=3000)
         except Exception as e:
             print(f"[ERROR] 試合一覧ページへのアクセスに失敗しました: {e}")
             browser.close()
@@ -735,9 +772,10 @@ def fetch_upcoming_matches(config):
         context = browser.new_context(user_agent="Mozilla/5.0")
         page    = context.new_page()
 
-        print(f"[INFO] 試合一覧へアクセス: {FIXTURES_URL}")
+        fixtures_url = get_fixtures_url(config)
+        print(f"[INFO] 試合一覧へアクセス: {fixtures_url}")
         try:
-            goto_with_retry(page, FIXTURES_URL, wait_ms=3000)
+            goto_with_retry(page, fixtures_url, wait_ms=3000)
         except Exception as e:
             print(f"[ERROR] スケジュールページへのアクセスに失敗: {e}")
             browser.close()
@@ -768,7 +806,7 @@ def fetch_upcoming_matches(config):
                 except Exception:
                     break
 
-            output_file = "./input/match_list.txt"
+            output_file = config.get("match_list_file", "./input/match_list.txt")
             os.makedirs(os.path.dirname(output_file), exist_ok=True)
             with open(output_file, "w", encoding="utf-8") as f:
                 for h, a in upcoming:
@@ -785,7 +823,19 @@ def fetch_upcoming_matches(config):
 
 if __name__ == "__main__":
     lib.setup_logging()
-    config = load_config()
+
+    # --league {j1,j2,j3} を他の引数(--upcoming, 日付)より先に取り出す (デフォルト j1、後方互換)
+    league = "j1"
+    if "--league" in sys.argv:
+        idx = sys.argv.index("--league")
+        league = sys.argv[idx + 1]
+        del sys.argv[idx:idx + 2]
+
+    config = load_config(league=league)
+
+    # J1/J2/J3 でデータ保存先が衝突しないよう、リーグ別のCSVパスを反映する
+    DATA_FILE  = config.get("data_file", DATA_FILE)
+    STATS_FILE = config.get("stats_file", STATS_FILE)
 
     if "--upcoming" in sys.argv:
         logger.info("次の対戦カードを取得します...")
@@ -797,7 +847,7 @@ if __name__ == "__main__":
             target_date_input = (datetime.now() - timedelta(days=1)).strftime("%Y/%m/%d")
 
         print(f"[INFO] 対象日: {target_date_input}")
-        scrape_daily_matches(target_date_input)
+        scrape_daily_matches(target_date_input, config)
 
         logger.info("Result シートのバックフィルを確認します...")
         backfill_results_sheet(config)

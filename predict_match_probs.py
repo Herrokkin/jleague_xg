@@ -1,3 +1,4 @@
+import argparse
 import logging
 import pandas as pd
 import numpy as np
@@ -11,12 +12,17 @@ logger = logging.getLogger(__name__)
 def main():
     """メイン実行関数"""
     lib.setup_logging()
-    config = lib.load_config()
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--league", default="j1", choices=["j1", "j2", "j3"])
+    args = parser.parse_args()
+
+    config = lib.load_config(league=args.league)
     if not config:
         return
 
-    # ★ CSV (真実の源泉) から読み込む — ネットワーク不要
-    df_wide = lib.load_and_preprocess_data()
+    # ★ CSV (真実の源泉) から読み込む — ネットワーク不要 (リーグ別)
+    df_wide = lib.load_and_preprocess_data(config=config)
     if df_wide is None:
         return
 
@@ -28,12 +34,13 @@ def main():
     logger.info("Home Advantage Factor = x%.3f", home_adv_factor)
     logger.info("Dixon-Coles ρ = %s  (負=低スコア補正が有効)", lib.DIXON_COLES_RHO)
 
-    # match_list.txt の読み込み
+    # match_list.txt の読み込み (リーグ別)
+    match_list_file = config.get("match_list_file", lib.MATCH_LIST_FILE)
     try:
-        with open(lib.MATCH_LIST_FILE, "r", encoding="utf-8") as f:
+        with open(match_list_file, "r", encoding="utf-8") as f:
             match_list = [line.strip().split(",") for line in f if line.strip()]
     except FileNotFoundError:
-        logger.error("'%s' が見つかりません", lib.MATCH_LIST_FILE)
+        logger.error("'%s' が見つかりません", match_list_file)
         return
 
     today_str   = datetime.now().strftime("%Y/%m/%d")
@@ -95,10 +102,11 @@ def main():
         lib.upload_to_spreadsheet(results_df, config, target_sheet=target_sheet)
         logger.info("予測結果を '%s' にアップロード", target_sheet)
 
-        # ローカル保存 (evaluate_predictions.py が照合に使用)
+        # ローカル保存 (evaluate_predictions.py が照合に使用、リーグ別ファイル)
         os.makedirs("./output", exist_ok=True)
-        results_df.to_csv("./output/latest_match_probs.csv", index=False, encoding="utf-8-sig")
-        logger.info("./output/latest_match_probs.csv に保存")
+        pred_csv = f"./output/latest_match_probs_{args.league}.csv"
+        results_df.to_csv(pred_csv, index=False, encoding="utf-8-sig")
+        logger.info("%s に保存", pred_csv)
 
 
 if __name__ == "__main__":

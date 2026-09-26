@@ -29,9 +29,9 @@ graph TD
     end
 
     subgraph "Output"
-        D -->|Expected Standings| H[(Google Spreadsheet<br/>2026_ExpectedStandings)]
-        E -->|Match Probs| I[(Google Spreadsheet<br/>2026_MatchProbs)]
-        A -->|Raw Data Sync| J[(Google Spreadsheet<br/>2026_Result)]
+        D -->|Expected Standings| H[(Google Spreadsheet<br/>2026-27_&lt;League&gt;_ExpectedStandings)]
+        E -->|Match Probs| I[(Google Spreadsheet<br/>2026-27_&lt;League&gt;_MatchProbs)]
+        A -->|Raw Data Sync| J[(Google Spreadsheet<br/>2026-27_&lt;League&gt;_Result)]
     end
 
     subgraph "Visualization"
@@ -48,6 +48,8 @@ graph TD
 ```
 
 ---
+
+> **マルチリーグ対応 (2026-09-26〜):** `config.json` は `leagues.{j1,j2,j3}` にネスト化されており、各リーグは同一スプレッドシート内の別シート・別ローカルCSV（`data/results.csv` / `data/results_j2.csv` / `data/results_j3.csv`）に書き込む。**J1のシート名は後方互換のため無印**（`2026-27_Result` 等）、J2/J3のみ `J2_`/`J3_` prefix が付く（`2026-27_J2_Result` 等）。詳細は [`docs/generated/db-schema.md`](docs/generated/db-schema.md) の「マルチリーグ対応」節を参照。
 
 ## 📦 コンポーネント詳細
 
@@ -152,7 +154,7 @@ jleague_xg/
 ## ⚠️ アーキテクチャ上の制約
 
 1. **data/results.csv は Source of Truth** — Spreadsheet はミラー。予測計算は必ず CSV から行う。
-2. **results.csv は 8 行/試合固定** — G/GA/xG/xGA × 2 チームのみ。説明変数（Shots 等）を混入しない。GAS の `getMatchResultsForTeam` が `i += 8` で固定歩進しているため。
+2. **results.csv は 12 行/試合固定** — G/GA/xG/xGA/PK/PKA × 2 チームのみ。説明変数（Shots 等）を混入しない。GAS の `getMatchResultsForTeam` が `RECORDS_PER_TEAM=6`（1試合あたり12行）で固定歩進しているため。
 3. **j_league_lib.py は単一責任** — データ処理 + 数学モデルが混在しているが、意図的な設計（依存関係の単純化）。分割する場合は計画を立てること。
 4. **Spreadsheet API はレート制限あり** — バッチ更新（gws-cli）を使い、ループ内での都度書き込みを避ける。
 5. **predict_standings.py の乱数シード** — 再現性のためシード固定を検討中（現在は非固定）。

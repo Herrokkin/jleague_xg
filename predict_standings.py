@@ -1,3 +1,4 @@
+import argparse
 import logging
 import pandas as pd
 import numpy as np
@@ -223,7 +224,12 @@ def create_final_table(standings, sim_results, team_strengths):
 def main():
     """メイン実行関数"""
     lib.setup_logging()
-    config = lib.load_config()
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--league", default="j1", choices=["j1", "j2", "j3"])
+    args = parser.parse_args()
+
+    config = lib.load_config(league=args.league)
     if not config:
         logger.error("Config not found")
         return
@@ -231,8 +237,8 @@ def main():
     n_teams  = config.get("teams_count", 20)
     teams    = sorted(config["team_mapping"].values())
 
-    # ★ CSV (真実の源泉) から読み込む
-    df_wide = lib.load_and_preprocess_data()
+    # ★ CSV (真実の源泉) から読み込む (リーグ別)
+    df_wide = lib.load_and_preprocess_data(config=config)
     if df_wide is None:
         logger.error("Could not load data from CSV")
         return
@@ -257,7 +263,7 @@ def main():
     current_standings   = calculate_current_standings(df_wide_current, all_teams=teams)
     remaining_schedule  = determine_remaining_schedule(df_wide_current, teams=teams)
 
-    print(f"--- J1 League Standing Predictions ({datetime.now().strftime('%Y/%m/%d')}) ---")
+    print(f"--- {args.league.upper()} League Standing Predictions ({datetime.now().strftime('%Y/%m/%d')}) ---")
     print(f"INFO: 残り試合数 = {len(remaining_schedule)}")
     print(f"INFO: Home Advantage Factor = x{home_adv_factor:.3f}")
 
@@ -272,14 +278,14 @@ def main():
     output_dir = "./output"
     os.makedirs(output_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    final_df.to_csv(  os.path.join(output_dir, f"standings_{ts}.csv"),  index=False, encoding="utf-8-sig")
-    rank_probs.to_csv(os.path.join(output_dir, f"rank_probs_{ts}.csv"), index=False, encoding="utf-8-sig")
+    final_df.to_csv(  os.path.join(output_dir, f"standings_{args.league}_{ts}.csv"),  index=False, encoding="utf-8-sig")
+    rank_probs.to_csv(os.path.join(output_dir, f"rank_probs_{args.league}_{ts}.csv"), index=False, encoding="utf-8-sig")
 
     print("\n[Standings Forecast]")
     # 順位表と確率をマージして一つのシートに統合
     merged_df = pd.merge(final_df, rank_probs, on="Team")
 
-    print("\n--- J1 League Standing Predictions (Merged) ---")
+    print(f"\n--- {args.league.upper()} League Standing Predictions (Merged) ---")
     print(merged_df.to_string(index=False))
 
     # Spreadsheet へアップロード

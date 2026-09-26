@@ -1,30 +1,65 @@
 /**
- * J1 xG Dashboard 2026/27 - GAS Backend
+ * J.League xG Dashboard 2026/27 - GAS Backend
+ * J1/J2/J3 対応 (リーグ別シート切替)
  */
 
-const CONFIG = {
-  DASHBOARD_SHEET: "2026-27_Dashboard",
-  RESULT_SHEET: "2026-27_Result",
-  STANDINGS_SHEET: "2026-27_ExpectedStandings",
-  MATCH_PROB_SHEET: "2026-27_MatchProbs",
-  MODEL_EVAL_SHEET: "2026-27_ModelEvaluation"
+const LEAGUES = ["j1", "j2", "j3"];
+const DEFAULT_LEAGUE = "j1";
+
+// リーグ別シート名。J1 は既存運用との後方互換のため無印シート名のまま。
+const LEAGUE_CONFIG = {
+  j1: {
+    LABEL: "J1",
+    DASHBOARD_SHEET: "2026-27_Dashboard",
+    RESULT_SHEET: "2026-27_Result",
+    STANDINGS_SHEET: "2026-27_ExpectedStandings",
+    MATCH_PROB_SHEET: "2026-27_MatchProbs",
+    MODEL_EVAL_SHEET: "2026-27_ModelEvaluation"
+  },
+  j2: {
+    LABEL: "J2",
+    DASHBOARD_SHEET: "2026-27_J2_Dashboard",
+    RESULT_SHEET: "2026-27_J2_Result",
+    STANDINGS_SHEET: "2026-27_J2_ExpectedStandings",
+    MATCH_PROB_SHEET: "2026-27_J2_MatchProbs",
+    MODEL_EVAL_SHEET: "2026-27_J2_ModelEvaluation"
+  },
+  j3: {
+    LABEL: "J3",
+    DASHBOARD_SHEET: "2026-27_J3_Dashboard",
+    RESULT_SHEET: "2026-27_J3_Result",
+    STANDINGS_SHEET: "2026-27_J3_ExpectedStandings",
+    MATCH_PROB_SHEET: "2026-27_J3_MatchProbs",
+    MODEL_EVAL_SHEET: "2026-27_J3_ModelEvaluation"
+  }
 };
+
+/**
+ * league 文字列 ("j1"|"j2"|"j3") を検証し、対応する CONFIG を返す。
+ * 未知の値・未指定の場合は DEFAULT_LEAGUE にフォールバックする。
+ */
+function resolveLeagueConfig(league) {
+  const key = LEAGUES.indexOf(league) >= 0 ? league : DEFAULT_LEAGUE;
+  return { key: key, config: LEAGUE_CONFIG[key] };
+}
 
 function doGet() {
   var html = HtmlService.createTemplateFromFile("index").evaluate();
-  html.setTitle("J1 xG Dashboard 2026/27");
+  html.setTitle("J.League xG Dashboard 2026/27");
   html.addMetaTag("viewport", "width=device-width, initial-scale=1");
   return html;
 }
 
 /**
- * ダッシュボード表示用データの取得
+ * ダッシュボード表示用データの取得 (league: "j1"|"j2"|"j3")
  */
-function getDashboardData() {
+function getDashboardData(league) {
+  const { key, config: CONFIG } = resolveLeagueConfig(league);
+
   const cache = CacheService.getScriptCache();
   const hourKey = Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyyMMddHH");
-  // v9: npxGD列追加に伴うDashboardシートの列拡張(A:L→A:M, N:Y→O:Z)でキャッシュ内容が変わるためバージョンを上げる
-  const cacheKey = "dashboard_summary_v9_" + hourKey;
+  // v10: J1/J2/J3 リーグ切替対応でキャッシュキーにリーグを含めるためバージョンを上げる
+  const cacheKey = "dashboard_summary_v10_" + key + "_" + hourKey;
   const cachedData = cache.get(cacheKey);
 
   if (cachedData) {
@@ -44,9 +79,11 @@ function getDashboardData() {
   }
 
   // 2. 予測順位シート取得 (Expected Standings & Rank Probs)
+  // シーズン開始直後などデータが1件も無い(getLastRow()===0)場合、getRangeの行数指定が
+  // 0になり "The number of rows in the range must be at least 1." で例外になるためガードする。
   let expectedData = [];
   let expSheet = ss.getSheetByName(CONFIG.STANDINGS_SHEET);
-  if (expSheet) {
+  if (expSheet && expSheet.getLastRow() > 0) {
     // ヘッダー含め全データを取得 (A1からM21程度を想定)
     expectedData = expSheet.getRange(1, 1, Math.min(expSheet.getLastRow(), 22), 13).getValues();
   }
@@ -59,6 +96,8 @@ function getDashboardData() {
   }
 
   const result = {
+    league: key,
+    leagueLabel: CONFIG.LABEL,
     overall: overallData,
     last5: last5Data,
     expected: expectedData,
@@ -70,12 +109,14 @@ function getDashboardData() {
 }
 
 /**
- * 特定チームの試合結果詳細を取得
+ * 特定チームの試合結果詳細を取得 (league: "j1"|"j2"|"j3")
  */
-function getMatchResultsForTeam(teamName) {
+function getMatchResultsForTeam(teamName, league) {
+  const { key, config: CONFIG } = resolveLeagueConfig(league);
+
   const cache = CacheService.getScriptCache();
-  // v3: PK/PKA追加で1試合あたりのレコード数が8→12件に変わったためバージョンを上げる
-  const cacheKey = "team_matches_v3_" + encodeURIComponent(teamName);
+  // v4: J1/J2/J3 リーグ切替対応でキャッシュキーにリーグを含めるためバージョンを上げる
+  const cacheKey = "team_matches_v4_" + key + "_" + encodeURIComponent(teamName);
   const cachedData = cache.get(cacheKey);
 
   if (cachedData) {
@@ -86,9 +127,15 @@ function getMatchResultsForTeam(teamName) {
   const resultSheet = ss.getSheetByName(CONFIG.RESULT_SHEET);
   if (!resultSheet) return { error: CONFIG.RESULT_SHEET + " シートが見つかりません。" };
 
-  const data = resultSheet.getRange("A2:E" + resultSheet.getLastRow()).getValues();
   const cleanName = (name) => name.replace(/^\d+_/, "");
-  
+
+  // ヘッダー行のみ(データ0件)の場合、"A2:E1" のような逆転範囲になるためガードする
+  if (resultSheet.getLastRow() < 2) {
+    return { error: cleanName(teamName) + " の試合データが見つかりません。" };
+  }
+
+  const data = resultSheet.getRange("A2:E" + resultSheet.getLastRow()).getValues();
+
   const teamMatches = [];
   const timeZone = Session.getScriptTimeZone();
 
@@ -148,12 +195,15 @@ function getMatchResultsForTeam(teamName) {
 /**
  * モデル精度サマリーを取得 (直近20試合の平均RPS・累計評価数)
  * Columns: Match Date(A), Home(B), Away(C), H%(D), D%(E), A%(F), Actual(G), RPS(H), Pred Date(I)
+ * league: "j1"|"j2"|"j3"
  */
-function getModelStats() {
+function getModelStats(league) {
+  const { key, config: CONFIG } = resolveLeagueConfig(league);
+
   const cache = CacheService.getScriptCache();
   const hourKey = Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyyMMddHH");
-  // v3: 2026/27シーズン移行に伴うシート切替でキャッシュ内容が変わるためバージョンを上げる
-  const statsCacheKey = "model_stats_v3_" + hourKey;
+  // v4: J1/J2/J3 リーグ切替対応でキャッシュキーにリーグを含めるためバージョンを上げる
+  const statsCacheKey = "model_stats_v4_" + key + "_" + hourKey;
   const cached = cache.get(statsCacheKey);
   if (cached) return JSON.parse(cached);
 
